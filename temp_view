@@ -1,0 +1,81 @@
+import { NextRequest, NextResponse } from 'next/server'
+
+interface CheckRequest {
+  domain: string
+  keywords: string[]
+  config: {
+    searchApiKey: string
+  }
+}
+
+interface SearchResult {
+  id: string
+  timestamp: string
+  domain: string
+  keyword: string
+  title: string
+  link: string
+  snippet: string
+}
+
+async function searchWithAPI(domain: string, keyword: string, apiKey: string): Promise<SearchResult[]> {
+  try {
+    const query = `site:${domain} ${keyword}`
+    const url = `https://www.searchapi.io/api/v1/search?api_key=${apiKey}&engine=google&q=${encodeURIComponent(query)}`
+    
+    const response = await fetch(url)
+    const data = await response.json()
+    
+    if (!data.organic_results) {
+      return []
+    }
+
+    return data.organic_results.map((result: any) => ({
+      id: Math.random().toString(36).substring(2),
+      timestamp: new Date().toISOString(),
+      domain,
+      keyword,
+      title: result.title || '',
+      link: result.link || '',
+      snippet: result.snippet || ''
+    }))
+  } catch (error) {
+    console.error(`Error searching for "${keyword}" on ${domain}:`, error)
+    return []
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const { domain, keywords, config } = await request.json() as CheckRequest
+
+    if (!domain || !keywords || !keywords.length || !config.searchApiKey) {
+      return NextResponse.json(
+        { error: 'Missing required parameters' },
+        { status: 400 }
+      )
+    }
+
+    let allResults: SearchResult[] = []
+
+    // Process each keyword
+    for (const keyword of keywords) {
+      const results = await searchWithAPI(domain, keyword, config.searchApiKey)
+      allResults = [...allResults, ...results]
+      
+      // Add a small delay between requests
+      await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+
+    return NextResponse.json(allResults)
+
+  } catch (err) {
+    const errorMessage = err instanceof Error ? err.message : 'Internal server error'
+    console.error('Check error:', err)
+    return NextResponse.json(
+      { error: errorMessage },
+      { status: 500 }
+    )
+  }
+}
+
